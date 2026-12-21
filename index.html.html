@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Studio Manichino 3D - IK, FK, Pose & Animazione</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Three.js & OrbitControls (r128 UMD) -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #f8fafc 0%, #eef2f6 100%);
+            color: #1e293b;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* Custom Range Slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            background: #e2e8f0;
+            height: 5px;
+            border-radius: 9999px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            margin-top: -5px;
+            background-color: #2563eb;
+            height: 15px;
+            width: 15px;
+            border-radius: 50%;
+            border: 2px solid #ffffff;
+            box-shadow: 0 1px 4px rgba(37, 99, 235, 0.35);
+            transition: transform 0.12s ease, background-color 0.12s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+            background-color: #1d4ed8;
+        }
+
+        /* Accordion Styling (<details>) */
+        details > summary {
+            list-style: none;
+            cursor: pointer;
+        }
+        details > summary::-webkit-details-marker {
+            display: none;
+        }
+        details[open] .accordion-chevron {
+            transform: rotate(180deg);
+        }
+        .accordion-chevron {
+            transition: transform 0.2s ease;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        #canvas-container {
+            touch-action: none;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- AREA PRINCIPALE: 3D VIEWPORT + TIMELINE INFERIORE -->
+    <div class="flex-1 flex flex-col min-w-0 h-[62vh] lg:h-screen overflow-hidden">
+
+        <!-- VIEWPORT 3D -->
+        <main class="relative flex-1 min-h-0 bg-[#f1f5f9] overflow-hidden">
+            <div id="canvas-container" class="w-full h-full"></div>
+
+            <!-- Header Fluttuante -->
+            <header class="absolute top-0 left-0 right-0 z-20 p-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+                <!-- Brand -->
+                <div class="pointer-events-auto flex items-center gap-2.5 bg-white/88 backdrop-blur-md border border-slate-200/80 px-3 py-1.5 rounded-2xl shadow-sm">
+                    <div class="w-7 h-7 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-sm">
+                        <i data-lucide="box" class="w-4 h-4 text-white"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-xs sm:text-sm font-semibold text-slate-900 leading-none">Studio Manichino 3D</h1>
+                        <p class="text-[10px] text-slate-500 mt-0.5">Trascina le <span class="text-cyan-600 font-semibold">5 sfere ciano</span> (IK)</p>
+                    </div>
+                </div>
+
+                <!-- Strumenti Studio -->
+                <div class="pointer-events-auto flex items-center gap-1 bg-white/88 backdrop-blur-md border border-slate-200/80 p-1 rounded-2xl shadow-sm">
+                    <button id="btn-toggle-ik" title="Mostra/Nascondi Indicatori Estremità IK" class="px-2.5 py-1.5 rounded-xl text-cyan-700 bg-cyan-50 hover:bg-cyan-100 border border-cyan-200/60 transition-colors flex items-center gap-1 text-xs font-medium">
+                        <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">IK</span>
+                    </button>
+                    <button id="btn-toggle-axes" title="Mostra/Nascondi Assi Scheletro" class="px-2.5 py-1.5 rounded-xl text-slate-600 hover:bg-slate-100 transition-colors flex items-center gap-1 text-xs font-medium">
+                        <i data-lucide="git-commit-horizontal" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">Assi</span>
+                    </button>
+                    <button id="btn-mirror" title="Specchia Posa (Sx ↔ Dx)" class="px-2.5 py-1.5 rounded-xl text-slate-600 hover:bg-slate-100 transition-colors flex items-center gap-1 text-xs font-medium">
+                        <i data-lucide="flip-horizontal" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">Specchia</span>
+                    </button>
+                    <button id="btn-reset-cam" title="Ripristina Camera" class="px-2.5 py-1.5 rounded-xl text-slate-600 hover:bg-slate-100 transition-colors flex items-center gap-1 text-xs font-medium">
+                        <i data-lucide="video" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <div class="w-px h-5 bg-slate-200 mx-0.5"></div>
+                    <button id="btn-export-png" title="Esporta immagine PNG" class="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition-all flex items-center gap-1.5 text-xs font-medium shadow-sm">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">PNG</span>
+                    </button>
+                    <button id="btn-toggle-sidebar" title="Mostra/Nascondi Pannello" class="lg:hidden px-2 py-1.5 rounded-xl text-slate-600 hover:bg-slate-100">
+                        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Tooltip Trascinamento IK -->
+            <div id="drag-tooltip" class="hidden absolute top-16 left-1/2 -translate-x-1/2 z-20 bg-slate-900/90 backdrop-blur text-white text-xs font-medium px-3.5 py-1.5 rounded-full shadow-lg pointer-events-none flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+                <span id="drag-tooltip-text">Trascinando Mano Sinistra (IK)</span>
+            </div>
+        </main>
+
+        <!-- BARRA INFERIORE: SEQUENZA POSE / ANIMAZIONE (TIMELINE & PLAYER) -->
+        <section class="bg-white border-t border-slate-200 px-3 py-2.5 flex flex-col gap-2 z-20 shrink-0 shadow-[0_-4px_16px_rgba(15,23,42,0.04)]">
+            <!-- Riga Controlli Player -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-semibold text-slate-800 flex items-center gap-1.5 mr-1">
+                        <i data-lucide="film" class="w-4 h-4 text-blue-600"></i>
+                        <span class="hidden sm:inline">Sequenza Pose</span>
+                    </span>
+
+                    <button id="btn-record-pose" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium flex items-center gap-1 shadow-sm transition-colors">
+                        <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                        <span>Registra Posa</span>
+                    </button>
+
+                    <div class="w-px h-5 bg-slate-200 mx-0.5"></div>
+
+                    <button id="btn-play" title="Play / Pausa" class="w-8 h-7 rounded-lg bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center transition-colors disabled:opacity-40" disabled>
+                        <i data-lucide="play" class="w-3.5 h-3.5" id="icon-play"></i>
+                    </button>
+                    <button id="btn-stop" title="Stop e torna alla Posa 1" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition-colors disabled:opacity-40" disabled>
+                        <i data-lucide="square" class="w-3 h-3"></i>
+                    </button>
+                    <button id="btn-loop" title="Loop continuo" class="px-2 h-7 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-medium flex items-center gap-1 transition-colors">
+                        <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
+                        <span class="hidden md:inline">Loop</span>
+                    </button>
+                </div>
+
+                <!-- Velocità & JSON -->
+                <div class="flex items-center gap-2.5 text-xs">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-slate-500 text-[11px] hidden sm:inline">Transizione:</span>
+                        <input id="slider-duration" type="range" min="0.3" max="3.0" step="0.1" value="1.0" class="w-20 sm:w-24">
+                        <span id="label-duration" class="font-mono text-[11px] text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded min-w-[34px] text-center">1.0s</span>
+                    </div>
+
+                    <div class="w-px h-5 bg-slate-200 hidden sm:block"></div>
+
+                    <button id="btn-export-json" title="Esporta sequenza in JSON" class="px-2 py-1 rounded-lg text-slate-600 hover:bg-slate-100 text-[11px] font-medium flex items-center gap-1">
+                        <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+                        <span class="hidden md:inline">JSON</span>
+                    </button>
+                    <button id="btn-import-json" title="Importa sequenza JSON" class="px-2 py-1 rounded-lg text-slate-600 hover:bg-slate-100 text-[11px] font-medium flex items-center gap-1">
+                        <i data-lucide="file-up" class="w-3.5 h-3.5"></i>
+                    </button>
+                    <input type="file" id="input-import-json" accept="application/json" class="hidden">
+                    <button id="btn-clear-seq" title="Svuota sequenza" class="px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 text-[11px] font-medium flex items-center gap-1">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Lista Fotogrammi (Keyframe Strip) -->
+            <div id="timeline-strip" class="flex items-center gap-2 overflow-x-auto pb-1 min-h-[44px]">
+                <div id="timeline-empty" class="text-[11px] text-slate-400 italic py-2 px-1">
+                    Nessuna posa registrata. Muovi il manichino e clicca "Registra Posa" per creare un'animazione.
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- PANNELLO LATERALE DESTRO: POSE PRECONFIGURATE + SLIDER ACCORDION -->
+    <aside id="sidebar" class="w-full lg:w-[340px] xl:w-[360px] h-[38vh] lg:h-screen bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col z-30 shrink-0 shadow-lg shadow-slate-900/5">
+        <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-white">
+            <div class="flex items-center gap-2">
+                <i data-lucide="sliders" class="w-4 h-4 text-blue-600"></i>
+                <h2 class="text-sm font-semibold text-slate-900">Controlli & Pose</h2>
+            </div>
+            <button id="btn-reset-pose" class="text-[11px] text-rose-600 hover:bg-rose-50 px-2 py-1 rounded-lg font-medium flex items-center gap-1 transition-colors">
+                <i data-lucide="rotate-ccw" class="w-3 h-3"></i> Reset
+            </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-3 space-y-2.5 bg-slate-50/60">
+
+            <!-- TENDINA POSE BASE PRECONFIGURATE (Attività Quotidiane) -->
+            <details class="bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden" open>
+                <summary class="px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors">
+                    <span class="flex items-center gap-2">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-500"></i>
+                        Pose Base & Attività Quotidiane
+                    </span>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 accordion-chevron"></i>
+                </summary>
+                <div class="px-3 pb-3 pt-1 border-t border-slate-100 space-y-2">
+                    <div class="flex gap-1.5">
+                        <select id="preset-select" class="flex-1 text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/30">
+                            <!-- Popolato da JS -->
+                        </select>
+                        <button id="btn-apply-preset" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors shadow-sm">
+                            Applica
+                        </button>
+                    </div>
+                    <!-- Chip rapidi per le pose più usate -->
+                    <div id="preset-chips" class="flex flex-wrap gap-1 pt-1"></div>
+                </div>
+            </details>
+
+            <!-- TENDINE ACCORDION PER GLI SLIDER FK (Popolate da JS) -->
+            <div id="sliders-accordion" class="space-y-2"></div>
+        </div>
+
+        <!-- Footer Legenda -->
+        <div class="px-3.5 py-2 border-t border-slate-100 bg-white flex items-center justify-between text-[11px] text-slate-500">
+            <div class="flex items-center gap-3">
+                <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span> Giunti</span>
+                <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-cyan-500 inline-block"></span> Estremità IK</span>
+            </div>
+            <span class="text-emerald-600 font-medium flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Live
+            </span>
+        </div>
+    </aside>
+
+    <!-- Notifica Toast -->
+    <div id="toast" class="fixed bottom-16 right-5 z-50 bg-slate-900 text-white px-3.5 py-2 rounded-xl shadow-xl text-xs font-medium flex items-center gap-2 transform translate-y-16 opacity-0 transition-all duration-300 pointer-events-none">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+        <span id="toast-msg">Fatto</span>
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        // ==========================================
+        // 1. SCENA THREE.JS & ILLUMINAZIONE STUDIO
+        // ==========================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf1f5f9);
+        scene.fog = new THREE.Fog(0xf1f5f9, 8, 24);
+
+        const camera = new THREE.PerspectiveCamera(42, container.clientWidth / container.clientHeight, 0.1, 100);
+        const DEFAULT_CAM_POS = new THREE.Vector3(0, 1.45, 3.85);
+        const DEFAULT_CAM_TARGET = new THREE.Vector3(0, 0.96, 0);
+        camera.position.copy(DEFAULT_CAM_POS);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.target.copy(DEFAULT_CAM_TARGET);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.minDistance = 1.1;
+        controls.maxDistance = 9;
+        controls.maxPolarAngle = Math.PI / 2 - 0.02;
+        controls.update();
+
+        // Luci morbide
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0xd8dde6, 0.88);
+        hemiLight.position.set(0, 10, 0);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfffaf0, 0.9);
+        dirLight.position.set(3.5, 6.5, 4.5);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 1;
+        dirLight.shadow.camera.far = 16;
+        const sd = 2.6;
+        dirLight.shadow.camera.left = -sd;
+        dirLight.shadow.camera.right = sd;
+        dirLight.shadow.camera.top = sd;
+        dirLight.shadow.camera.bottom = -sd;
+        dirLight.shadow.bias = -0.0005;
+        scene.add(dirLight);
+
+        const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.38);
+        fillLight.position.set(-4, 3, -3);
+        scene.add(fillLight);
+
+        // Pavimento e Griglia
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({ opacity: 0.14 }));
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        const gridHelper = new THREE.GridHelper(12, 24, 0xcbd5e1, 0xe2e8f0);
+        gridHelper.position.y = 0.001;
+        scene.add(gridHelper);
+
+        // ==========================================
+        // 2. MATERIALI & COSTRUZIONE MANICHINO 3D
+        // ==========================================
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0xe4d3be, roughness: 0.56, metalness: 0.04 });
+        const woodDarkMat = new THREE.MeshStandardMaterial({ color: 0xcab59c, roughness: 0.62, metalness: 0.04 });
+        const jointMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.32, metalness: 0.22 }); // Blu richiesto
+        const ikMat = new THREE.MeshStandardMaterial({
+            color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.32, roughness: 0.25, metalness: 0.3
+        });
+
+        const joints = {};
+        const axesHelpers = [];
+        const ikMeshes = [];
+
+        function makeLimb(rTop, rBot, len, mat, offsetY) {
+            const g = new THREE.Group();
+            const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, 18), mat);
+            m.position.y = offsetY;
+            m.castShadow = true;
+            m.receiveShadow = true;
+            g.add(m);
+            return g;
+        }
+
+        function makeJointSphere(radius, isIK = false, ikId = null, label = '') {
+            const m = new THREE.Mesh(new THREE.SphereGeometry(radius, 20, 20), isIK ? ikMat.clone() : jointMat);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            if (isIK && ikId) {
+                m.userData = { isIKHandle: true, ikId, label };
+                ikMeshes.push(m);
+            }
+            return m;
+        }
+
+        function createJoint(id, parent, x, y, z) {
+            const g = new THREE.Group();
+            g.position.set(x, y, z);
+            g.rotation.order = 'YXZ';
+            parent.add(g);
+            joints[id] = g;
+            const axis = new THREE.AxesHelper(0.14);
+            axis.visible = false;
+            g.add(axis);
+            axesHelpers.push(axis);
+            return g;
+        }
+
+        // Bacino (Radice)
+        const root = createJoint('pelvis', scene, 0, 0.98, 0);
+        const pelvisMesh = makeLimb(0.115, 0.105, 0.14, woodDarkMat, 0);
+        pelvisMesh.scale.set(1.25, 1, 0.78);
+        root.add(pelvisMesh);
+
+        // Torso
+        const torso = createJoint('torso', root, 0, 0.08, 0);
+        torso.add(makeJointSphere(0.055));
+        const chestMesh = makeLimb(0.145, 0.10, 0.36, woodMat, 0.21);
+        chestMesh.scale.set(1.18, 1, 0.76);
+        torso.add(chestMesh);
+
+        // Collo e Testa
+        const neck = createJoint('neck', torso, 0, 0.42, 0);
+        neck.add(makeJointSphere(0.042));
+        neck.add(makeLimb(0.042, 0.048, 0.09, woodDarkMat, 0.045));
+
+        const head = createJoint('head', neck, 0, 0.09, 0);
+        const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 24, 24), woodMat);
+        headMesh.scale.set(0.88, 1.12, 0.95);
+        headMesh.position.y = 0.11;
+        headMesh.castShadow = true;
+        headMesh.receiveShadow = true;
+        head.add(headMesh);
+
+        // Estremità IK Testa
+        const headIKHandle = makeJointSphere(0.042, true, 'head', 'Testa');
+        headIKHandle.position.set(0, 0.25, 0);
+        head.add(headIKHandle);
+
+        function buildArm(side) {
+            const s = side === 'L' ? 1 : -1;
+            const sideName = side === 'L' ? 'Sinistra' : 'Destra';
+
+            const shoulder = createJoint(`shoulder${side}`, torso, s * 0.21, 0.35, 0);
+            shoulder.add(makeJointSphere(0.048));
+            shoulder.add(makeLimb(0.044, 0.036, 0.26, woodMat, -0.14));
+
+            const elbow = createJoint(`elbow${side}`, shoulder, 0, -0.27, 0);
+            elbow.add(makeJointSphere(0.038));
+            elbow.add(makeLimb(0.035, 0.028, 0.24, woodMat, -0.13));
+
+            const wrist = createJoint(`wrist${side}`, elbow, 0, -0.25, 0);
+            wrist.add(makeJointSphere(0.042, true, `wrist${side}`, `Mano ${sideName}`));
+
+            const handMesh = makeLimb(0.032, 0.026, 0.09, woodDarkMat, -0.055);
+            handMesh.scale.set(0.7, 1, 1.1);
+            wrist.add(handMesh);
+        }
+        buildArm('L');
+        buildArm('R');
+
+        function buildLeg(side) {
+            const s = side === 'L' ? 1 : -1;
+            const sideName = side === 'L' ? 'Sinistro' : 'Destro';
+
+            const hip = createJoint(`hip${side}`, root, s * 0.095, -0.06, 0);
+            hip.add(makeJointSphere(0.052));
+            hip.add(makeLimb(0.062, 0.046, 0.40, woodMat, -0.21));
+
+            const knee = createJoint(`knee${side}`, hip, 0, -0.42, 0);
+            knee.add(makeJointSphere(0.044));
+            knee.add(makeLimb(0.045, 0.032, 0.38, woodMat, -0.20));
+
+            const ankle = createJoint(`ankle${side}`, knee, 0, -0.40, 0);
+            ankle.add(makeJointSphere(0.044, true, `ankle${side}`, `Piede ${sideName}`));
+
+            const footMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.048, 0.19), woodDarkMat);
+            footMesh.position.set(0, -0.045, 0.055);
+            footMesh.castShadow = true;
+            footMesh.receiveShadow = true;
+            ankle.add(footMesh);
+        }
+        buildLeg('L');
+        buildLeg('R');
+
+        // ==========================================
+        // 3. ACCORDION SLIDER FK (COMPATTI)
+        // ==========================================
+        const sliderGroups = [
+            {
+                title: 'Radice / Bacino', icon: 'move-3d', open: true,
+                hasHeight: true,
+                joints: [
+                    { id: 'pelvis', label: 'Bacino', axes: [['x', 'Pitch (X)', -60, 60], ['y', 'Yaw (Y)', -120, 120], ['z', 'Roll (Z)', -45, 45]] }
+                ]
+            },
+            {
+                title: 'Torso / Vita', icon: 'user',
+                joints: [
+                    { id: 'torso', label: 'Torso', axes: [['x', 'Pitch (X)', -55, 75], ['y', 'Yaw (Y)', -65, 65], ['z', 'Roll (Z)', -45, 45]] }
+                ]
+            },
+            {
+                title: 'Collo / Testa', icon: 'smile',
+                joints: [
+                    { id: 'neck', label: 'Collo', axes: [['x', 'Pitch (X)', -45, 45], ['y', 'Yaw (Y)', -60, 60], ['z', 'Roll (Z)', -35, 35]] },
+                    { id: 'head', label: 'Testa', axes: [['x', 'Pitch (X)', -40, 40], ['y', 'Yaw (Y)', -50, 50], ['z', 'Roll (Z)', -30, 30]] }
+                ]
+            },
+            {
+                title: 'Braccio Sinistro', icon: 'arrow-down-right',
+                joints: [
+                    { id: 'shoulderL', label: 'Spalla Sx', axes: [['x', 'Pitch (X)', -165, 110], ['y', 'Yaw (Y)', -90, 90], ['z', 'Roll (Z)', -25, 165]] },
+                    { id: 'elbowL', label: 'Gomito Sx', axes: [['x', 'Pitch (X)', -145, 5]] },
+                    { id: 'wristL', label: 'Polso Sx', axes: [['x', 'Pitch (X)', -70, 70], ['z', 'Roll (Z)', -45, 45]] }
+                ]
+            },
+            {
+                title: 'Braccio Destro', icon: 'arrow-down-left',
+                joints: [
+                    { id: 'shoulderR', label: 'Spalla Dx', axes: [['x', 'Pitch (X)', -165, 110], ['y', 'Yaw (Y)', -90, 90], ['z', 'Roll (Z)', -165, 25]] },
+                    { id: 'elbowR', label: 'Gomito Dx', axes: [['x', 'Pitch (X)', -145, 5]] },
+                    { id: 'wristR', label: 'Polso Dx', axes: [['x', 'Pitch (X)', -70, 70], ['z', 'Roll (Z)', -45, 45]] }
+                ]
+            },
+            {
+                title: 'Gamba Sinistra', icon: 'footprints',
+                joints: [
+                    { id: 'hipL', label: 'Anca Sx', axes: [['x', 'Pitch (X)', -125, 80], ['y', 'Yaw (Y)', -45, 45], ['z', 'Roll (Z)', -25, 65]] },
+                    { id: 'kneeL', label: 'Ginocchio Sx', axes: [['x', 'Pitch (X)', 0, 150]] },
+                    { id: 'ankleL', label: 'Caviglia Sx', axes: [['x', 'Pitch (X)', -50, 55]] }
+                ]
+            },
+            {
+                title: 'Gamba Destra', icon: 'footprints',
+                joints: [
+                    { id: 'hipR', label: 'Anca Dx', axes: [['x', 'Pitch (X)', -125, 80], ['y', 'Yaw (Y)', -45, 45], ['z', 'Roll (Z)', -65, 25]] },
+                    { id: 'kneeR', label: 'Ginocchio Dx', axes: [['x', 'Pitch (X)', 0, 150]] },
+                    { id: 'ankleR', label: 'Caviglia Dx', axes: [['x', 'Pitch (X)', -50, 55]] }
+                ]
+            }
+        ];
+
+        const jointLimits = {};
+        const sliderElements = {};
+        let pelvisHeightSlider = null;
+        let pelvisHeightVal = null;
+
+        function buildAccordionSliders() {
+            const wrap = document.getElementById('sliders-accordion');
+            wrap.innerHTML = '';
+
+            sliderGroups.forEach(group => {
+                const details = document.createElement('details');
+                details.className = 'bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden';
+                if (group.open) details.open = true;
+
+                const summary = document.createElement('summary');
+                summary.className = 'px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-800 hover:bg-slate-50 transition-colors';
+                summary.innerHTML = `
+                    <span class="flex items-center gap-2">
+                        <i data-lucide="${group.icon}" class="w-3.5 h-3.5 text-blue-600"></i>
+                        ${group.title}
+                    </span>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 accordion-chevron"></i>
+                `;
+                details.appendChild(summary);
+
+                const body = document.createElement('div');
+                body.className = 'px-3.5 pb-3 pt-1.5 border-t border-slate-100 space-y-2.5';
+
+                // Altezza Y Bacino
+                if (group.hasHeight) {
+                    const row = document.createElement('div');
+                    row.className = 'space-y-0.5';
+                    row.innerHTML = `
+                        <div class="flex items-center justify-between text-[11px]">
+                            <label for="sl-pelvisY" class="text-slate-600 font-medium">Altezza Y</label>
+                            <span id="val-pelvisY" class="font-mono text-blue-700 bg-blue-50 px-1.5 rounded min-w-[44px] text-center">0.98m</span>
+                        </div>
+                        <input type="range" id="sl-pelvisY" min="0.25" max="1.45" step="0.01" value="0.98" class="w-full" />
+                    `;
+                    body.appendChild(row);
+                    pelvisHeightSlider = row.querySelector('#sl-pelvisY');
+                    pelvisHeightVal = row.querySelector('#val-pelvisY');
+                    pelvisHeightSlider.addEventListener('input', () => {
+                        const y = parseFloat(pelvisHeightSlider.value);
+                        root.position.y = y;
+                        pelvisHeightVal.textContent = `${y.toFixed(2)}m`;
+                    });
+                }
+
+                group.joints.forEach(j => {
+                    jointLimits[j.id] = {};
+                    const jBlock = document.createElement('div');
+                    jBlock.className = 'space-y-1.5';
+
+                    if (j.axes.length > 1 && group.joints.length > 1) {
+                        const lbl = document.createElement('div');
+                        lbl.className = 'text-[11px] font-semibold text-slate-600 pt-1';
+                        lbl.textContent = j.label;
+                        jBlock.appendChild(lbl);
+                    }
+
+                    j.axes.forEach(([axis, axisLabel, min, max]) => {
+                        jointLimits[j.id][axis] = [min, max];
+                        const key = `${j.id}_${axis}`;
+                        const row = document.createElement('div');
+                        row.className = 'space-y-0.5';
+                        row.innerHTML = `
+                            <div class="flex items-center justify-between text-[11px]">
+                                <label for="sl-${key}" class="text-slate-500">${j.axes.length === 1 ? j.label : axisLabel}</label>
+                                <span id="val-${key}" class="font-mono text-blue-700 bg-blue-50 px-1.5 rounded min-w-[36px] text-center">0°</span>
+                            </div>
+                            <input type="range" id="sl-${key}" min="${min}" max="${max}" value="0" step="1" class="w-full" />
+                        `;
+                        jBlock.appendChild(row);
+
+                        const input = row.querySelector('input');
+                        const valEl = row.querySelector(`#val-${key}`);
+                        sliderElements[key] = { input, valEl };
+
+                        input.addEventListener('input', () => {
+                            const deg = parseFloat(input.value);
+                            joints[j.id].rotation[axis] = THREE.MathUtils.degToRad(deg);
+                            valEl.textContent = `${Math.round(deg)}°`;
+                        });
+                    });
+
+                    body.appendChild(jBlock);
+                });
+
+                details.appendChild(body);
+                wrap.appendChild(details);
+            });
+            lucide.createIcons();
+        }
+
+        function syncSlidersFromJoints() {
+            if (pelvisHeightSlider && document.activeElement !== pelvisHeightSlider) {
+                pelvisHeightSlider.value = root.position.y.toFixed(2);
+            }
+            if (pelvisHeightVal) pelvisHeightVal.textContent = `${root.position.y.toFixed(2)}m`;
+
+            Object.keys(sliderElements).forEach(key => {
+                const [id, axis] = key.split('_');
+                const deg = THREE.MathUtils.radToDeg(joints[id].rotation[axis]);
+                const { input, valEl } = sliderElements[key];
+                if (document.activeElement !== input) {
+                    input.value = Math.round(deg);
+                }
+                valEl.textContent = `${Math.round(deg)}°`;
+            });
+        }
+
+        // ==========================================
+        // 4. SOLUTORE IK (CCD 3D)
+        // ==========================================
+        const ikChains = {
+            wristL: { effector: joints.wristL, chain: [joints.elbowL, joints.shoulderL], names: ['elbowL', 'shoulderL'] },
+            wristR: { effector: joints.wristR, chain: [joints.elbowR, joints.shoulderR], names: ['elbowR', 'shoulderR'] },
+            ankleL: { effector: joints.ankleL, chain: [joints.kneeL, joints.hipL], names: ['kneeL', 'hipL'] },
+            ankleR: { effector: joints.ankleR, chain: [joints.kneeR, joints.hipR], names: ['kneeR', 'hipR'] },
+            head:   { effector: headIKHandle,  chain: [joints.head, joints.neck, joints.torso], names: ['head', 'neck', 'torso'] }
+        };
+
+        const tmpJointPos = new THREE.Vector3();
+        const tmpEffPos = new THREE.Vector3();
+        const tmpToEff = new THREE.Vector3();
+        const tmpToTarget = new THREE.Vector3();
+        const tmpQuat = new THREE.Quaternion();
+        const tmpParentQuat = new THREE.Quaternion();
+
+        function clampJointRotation(joint, name) {
+            const limits = jointLimits[name];
+            if (!limits) return;
+            ['x', 'y', 'z'].forEach(axis => {
+                if (limits[axis]) {
+                    const [minD, maxD] = limits[axis];
+                    joint.rotation[axis] = THREE.MathUtils.clamp(
+                        joint.rotation[axis],
+                        THREE.MathUtils.degToRad(minD),
+                        THREE.MathUtils.degToRad(maxD)
+                    );
+                } else {
+                    joint.rotation[axis] = 0;
+                }
+            });
+        }
+
+        function solveIK(ikId, targetWorldPos, iterations = 12) {
+            const config = ikChains[ikId];
+            if (!config) return;
+
+            for (let iter = 0; iter < iterations; iter++) {
+                for (let i = 0; i < config.chain.length; i++) {
+                    const joint = config.chain[i];
+                    const name = config.names[i];
+
+                    joint.updateWorldMatrix(true, true);
+                    joint.getWorldPosition(tmpJointPos);
+                    config.effector.getWorldPosition(tmpEffPos);
+
+                    tmpToEff.subVectors(tmpEffPos, tmpJointPos).normalize();
+                    tmpToTarget.subVectors(targetWorldPos, tmpJointPos).normalize();
+
+                    if (THREE.MathUtils.clamp(tmpToEff.dot(tmpToTarget), -1, 1) > 0.9995) continue;
+
+                    tmpQuat.setFromUnitVectors(tmpToEff, tmpToTarget);
+                    joint.getWorldQuaternion(tmpParentQuat);
+                    const newWorldQuat = tmpQuat.clone().multiply(tmpParentQuat);
+                    if (joint.parent) {
+                        joint.parent.getWorldQuaternion(tmpParentQuat);
+                        joint.quaternion.copy(tmpParentQuat.invert().multiply(newWorldQuat));
+                    } else {
+                        joint.quaternion.copy(newWorldQuat);
+                    }
+                    clampJointRotation(joint, name);
+                    joint.updateMatrixWorld(true);
+                }
+            }
+            syncSlidersFromJoints();
+        }
+
+        // Raycasting SOLO sulle 5 estremità ciano
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        const dragPlane = new THREE.Plane();
+        const dragIntersect = new THREE.Vector3();
+        let draggingIK = null;
+        let hoveredIK = null;
+        let showIKHandles = true;
+
+        const tooltip = document.getElementById('drag-tooltip');
+        const tooltipText = document.getElementById('drag-tooltip-text');
+
+        function updatePointer(e) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            const cx = e.touches ? e.touches[0].clientX : e.clientX;
+            const cy = e.touches ? e.touches[0].clientY : e.clientY;
+            pointer.x = ((cx - rect.left) / rect.width) * 2 - 1;
+            pointer.y = -((cy - rect.top) / rect.height) * 2 + 1;
+        }
+
+        function onPointerDown(e) {
+            if (!showIKHandles) return;
+            updatePointer(e);
+            raycaster.setFromCamera(pointer, camera);
+            const hits = raycaster.intersectObjects(ikMeshes, false);
+            if (hits.length > 0) {
+                stopPlayback(); // Ferma eventuale riproduzione se l'utente modifica manualmente
+                const hit = hits[0].object;
+                draggingIK = hit.userData.ikId;
+                controls.enabled = false;
+
+                const wp = new THREE.Vector3();
+                hit.getWorldPosition(wp);
+                const dir = new THREE.Vector3();
+                camera.getWorldDirection(dir);
+                dragPlane.setFromNormalAndCoplanarPoint(dir.negate(), wp);
+
+                tooltipText.textContent = `Trascinando ${hit.userData.label} (IK)`;
+                tooltip.classList.remove('hidden');
+                renderer.domElement.style.cursor = 'grabbing';
+            }
+        }
+
+        function onPointerMove(e) {
+            updatePointer(e);
+            raycaster.setFromCamera(pointer, camera);
+
+            if (draggingIK) {
+                if (raycaster.ray.intersectPlane(dragPlane, dragIntersect)) {
+                    solveIK(draggingIK, dragIntersect, 10);
+                }
+                return;
+            }
+
+            if (showIKHandles) {
+                const hits = raycaster.intersectObjects(ikMeshes, false);
+                if (hits.length > 0) {
+                    if (hoveredIK !== hits[0].object) {
+                        if (hoveredIK) hoveredIK.scale.set(1, 1, 1);
+                        hoveredIK = hits[0].object;
+                        hoveredIK.scale.set(1.25, 1.25, 1.25);
+                        renderer.domElement.style.cursor = 'grab';
+                    }
+                } else if (hoveredIK) {
+                    hoveredIK.scale.set(1, 1, 1);
+                    hoveredIK = null;
+                    renderer.domElement.style.cursor = 'default';
+                }
+            }
+        }
+
+        function onPointerUp() {
+            if (draggingIK) {
+                draggingIK = null;
+                controls.enabled = true;
+                tooltip.classList.add('hidden');
+                renderer.domElement.style.cursor = hoveredIK ? 'grab' : 'default';
+            }
+        }
+
+        renderer.domElement.addEventListener('pointerdown', onPointerDown);
+        window.addEventListener('pointermove', onPointerMove);
+        window.addEventListener('pointerup', onPointerUp);
+
+        // ==========================================
+        // 5. 18 POSE PRECONFIGURATE (ATTIVITÀ QUOTIDIANE)
+        // ==========================================
+        const PRESET_POSES = [
+            { id: 'neutro', label: 'Neutro / Riposo', pelvisY: 0.98, rot: { shoulderL: [0,0,8], shoulderR: [0,0,-8], elbowL: [-8,0,0], elbowR: [-8,0,0] } },
+            { id: 'camminata1', label: 'Camminata (Passo 1)', pelvisY: 0.96, rot: { pelvis: [5,0,0], torso: [4,-8,0], neck: [-4,6,0], shoulderL: [-28,0,8], elbowL: [-30,0,0], shoulderR: [28,0,-8], elbowR: [-26,0,0], hipL: [-32,0,0], kneeL: [18,0,0], ankleL: [-8,0,0], hipR: [24,0,0], kneeR: [26,0,0], ankleR: [14,0,0] } },
+            { id: 'camminata2', label: 'Camminata (Passo 2)', pelvisY: 0.96, rot: { pelvis: [5,0,0], torso: [4,8,0], neck: [-4,-6,0], shoulderR: [-28,0,-8], elbowR: [-30,0,0], shoulderL: [28,0,8], elbowL: [-26,0,0], hipR: [-32,0,0], kneeR: [18,0,0], ankleR: [-8,0,0], hipL: [24,0,0], kneeL: [26,0,0], ankleL: [14,0,0] } },
+            { id: 'corsa', label: 'Corsa', pelvisY: 0.94, rot: { pelvis: [15,0,0], torso: [12,-12,0], neck: [-14,10,0], shoulderL: [-60,0,10], elbowL: [-95,0,0], shoulderR: [50,0,-10], elbowR: [-85,0,0], hipL: [-58,0,0], kneeL: [54,0,0], ankleL: [-15,0,0], hipR: [44,0,0], kneeR: [78,0,0], ankleR: [24,0,0] } },
+            { id: 'saluto', label: 'Saluto con la mano', pelvisY: 0.98, rot: { torso: [0,8,-5], head: [0,-8,6], shoulderL: [-135,25,35], elbowL: [-75,0,0], wristL: [0,0,-15], shoulderR: [6,0,-10], elbowR: [-14,0,0] } },
+            { id: 'seduto', label: 'Seduto su sedia', pelvisY: 0.56, rot: { torso: [6,0,0], neck: [-4,0,0], shoulderL: [-26,0,10], elbowL: [-60,0,0], shoulderR: [-26,0,-10], elbowR: [-60,0,0], hipL: [-88,0,4], kneeL: [88,0,0], hipR: [-88,0,-4], kneeR: [88,0,0] } },
+            { id: 'terra', label: 'Seduto a terra / Incrociate', pelvisY: 0.25, rot: { torso: [6,0,0], shoulderL: [-22,12,18], elbowL: [-62,0,0], shoulderR: [-22,-12,-18], elbowR: [-62,0,0], hipL: [-85,35,38], kneeL: [118,0,0], ankleL: [15,0,0], hipR: [-85,-35,-38], kneeR: [118,0,0], ankleR: [15,0,0] } },
+            { id: 'ginocchio', label: 'In ginocchio / Accovacciato', pelvisY: 0.54, rot: { torso: [14,0,0], neck: [-10,0,0], shoulderL: [-32,0,8], elbowL: [-38,0,0], shoulderR: [-32,0,-8], elbowR: [-38,0,0], hipL: [-95,0,8], kneeL: [108,0,0], ankleL: [-18,0,0], hipR: [-18,0,-4], kneeR: [108,0,0], ankleR: [35,0,0] } },
+            { id: 'scarpe', label: 'Allacciarsi le scarpe', pelvisY: 0.68, rot: { pelvis: [22,0,0], torso: [42,0,0], neck: [-18,0,0], head: [-15,0,0], shoulderL: [-78,10,8], elbowL: [-35,0,0], shoulderR: [-78,-10,-8], elbowR: [-35,0,0], hipL: [-68,0,8], kneeL: [82,0,0], hipR: [-62,0,-8], kneeR: [68,0,0] } },
+            { id: 'raccogliere', label: 'Raccogliere da terra', pelvisY: 0.62, rot: { pelvis: [14,0,0], torso: [28,6,0], neck: [-16,0,0], shoulderR: [-82,0,-8], elbowR: [-18,0,0], shoulderL: [18,0,18], elbowL: [-28,0,0], hipL: [-62,0,10], kneeL: [90,0,0], hipR: [-62,0,-10], kneeR: [90,0,0] } },
+            { id: 'caffe', label: 'Bere un caffè', pelvisY: 0.98, rot: { head: [-12,0,0], neck: [-6,0,0], shoulderR: [-52,-18,-10], elbowR: [-122,0,0], wristR: [18,0,0], shoulderL: [4,0,10], elbowL: [-18,0,0] } },
+            { id: 'telefono', label: 'Parlare al telefono', pelvisY: 0.98, rot: { head: [0,0,-10], torso: [0,4,0], shoulderR: [-48,-24,-22], elbowR: [-132,0,0], shoulderL: [4,0,12], elbowL: [-22,0,0] } },
+            { id: 'computer', label: 'Scrivere al computer', pelvisY: 0.56, rot: { torso: [12,0,0], neck: [-8,0,0], shoulderL: [-42,10,12], elbowL: [-78,0,0], wristL: [14,0,0], shoulderR: [-42,-10,-12], elbowR: [-78,0,0], wristR: [14,0,0], hipL: [-88,0,4], kneeL: [88,0,0], hipR: [-88,0,-4], kneeR: [88,0,0] } },
+            { id: 'stiracchiarsi', label: 'Stiracchiarsi / Braccia su', pelvisY: 0.99, rot: { torso: [-14,0,0], neck: [-12,0,0], shoulderL: [-158,0,18], elbowL: [-12,0,0], shoulderR: [-158,0,-18], elbowR: [-12,0,0] } },
+            { id: 'fianchi', label: 'Mani sui fianchi', pelvisY: 0.98, rot: { torso: [-4,0,0], shoulderL: [-12,-15,48], elbowL: [-95,0,0], shoulderR: [-12,15,-48], elbowR: [-95,0,0], hipL: [0,0,5], hipR: [0,0,-5] } },
+            { id: 'incrociate', label: 'Braccia incrociate', pelvisY: 0.98, rot: { torso: [-4,0,0], shoulderL: [-38,38,22], elbowL: [-96,0,0], shoulderR: [-46,-38,-22], elbowR: [-92,0,0] } },
+            { id: 'spingere', label: 'Spingere un oggetto', pelvisY: 0.88, rot: { pelvis: [16,0,0], torso: [22,0,0], neck: [-18,0,0], shoulderL: [-92,0,6], elbowL: [-28,0,0], wristL: [45,0,0], shoulderR: [-92,0,-6], elbowR: [-28,0,0], wristR: [45,0,0], hipL: [-46,0,4], kneeL: [42,0,0], hipR: [18,0,-4], kneeR: [12,0,0] } },
+            { id: 'salto', label: 'Salto / Esultanza', pelvisY: 1.24, rot: { torso: [-10,0,0], head: [-10,0,0], shoulderL: [-138,0,35], elbowL: [-24,0,0], shoulderR: [-138,0,-35], elbowR: [-24,0,0], hipL: [-38,0,6], kneeL: [68,0,0], ankleL: [24,0,0], hipR: [24,0,-6], kneeR: [52,0,0], ankleR: [20,0,0] } }
+        ];
+
+        function buildPresetsUI() {
+            const select = document.getElementById('preset-select');
+            const chips = document.getElementById('preset-chips');
+            select.innerHTML = '';
+            chips.innerHTML = '';
+
+            PRESET_POSES.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p.id;
+                opt.textContent = p.label;
+                select.appendChild(opt);
+            });
+
+            // Alcuni chip veloci
+            ['neutro', 'camminata1', 'saluto', 'seduto', 'caffe', 'salto'].forEach(id => {
+                const p = PRESET_POSES.find(x => x.id === id);
+                if (!p) return;
+                const btn = document.createElement('button');
+                btn.className = 'text-[10px] font-medium px-2 py-1 rounded-lg bg-slate-100 hover:bg-blue-600 text-slate-600 hover:text-white transition-colors';
+                btn.textContent = p.label.split(' / ')[0].split(' (')[0];
+                btn.addEventListener('click', () => {
+                    stopPlayback();
+                    select.value = p.id;
+                    applyPoseAnimated(p, 420);
+                });
+                chips.appendChild(btn);
+            });
+
+            document.getElementById('btn-apply-preset').addEventListener('click', () => {
+                const p = PRESET_POSES.find(x => x.id === select.value);
+                if (p) {
+                    stopPlayback();
+                    applyPoseAnimated(p, 450);
+                    showToast(`Posa "${p.label}" applicata`);
+                }
+            });
+        }
+
+        // Snapshot & Interpolazione fluida
+        function capturePoseSnapshot(name) {
+            const rot = {};
+            Object.keys(joints).forEach(id => {
+                rot[id] = [
+                    Number(THREE.MathUtils.radToDeg(joints[id].rotation.x).toFixed(1)),
+                    Number(THREE.MathUtils.radToDeg(joints[id].rotation.y).toFixed(1)),
+                    Number(THREE.MathUtils.radToDeg(joints[id].rotation.z).toFixed(1))
+                ];
+            });
+            return { name, pelvisY: Number(root.position.y.toFixed(2)), rot };
+        }
+
+        let singleAnimId = null;
+        function applyPoseAnimated(poseData, duration = 420, onComplete = null) {
+            if (singleAnimId) cancelAnimationFrame(singleAnimId);
+            const startY = root.position.y;
+            const targetY = poseData.pelvisY ?? 0.98;
+            const startRot = {};
+            const targetRot = {};
+
+            Object.keys(joints).forEach(id => {
+                startRot[id] = [joints[id].rotation.x, joints[id].rotation.y, joints[id].rotation.z];
+                const d = (poseData.rot && poseData.rot[id]) ? poseData.rot[id] : [0, 0, 0];
+                targetRot[id] = d.map(v => THREE.MathUtils.degToRad(v));
+            });
+
+            const startTime = performance.now();
+            function tick(now) {
+                const t = Math.min(1, (now - startTime) / Math.max(duration, 16));
+                const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+                root.position.y = startY + (targetY - startY) * ease;
+                Object.keys(joints).forEach(id => {
+                    joints[id].rotation.x = startRot[id][0] + (targetRot[id][0] - startRot[id][0]) * ease;
+                    joints[id].rotation.y = startRot[id][1] + (targetRot[id][1] - startRot[id][1]) * ease;
+                    joints[id].rotation.z = startRot[id][2] + (targetRot[id][2] - startRot[id][2]) * ease;
+                });
+
+                syncSlidersFromJoints();
+                if (t < 1) {
+                    singleAnimId = requestAnimationFrame(tick);
+                } else {
+                    singleAnimId = null;
+                    if (onComplete) onComplete();
+                }
+            }
+            singleAnimId = requestAnimationFrame(tick);
+        }
+
+        // ==========================================
+        // 6. REGISTRAZIONE POSE & PLAYER TIMELINE
+        // ==========================================
+        const STORAGE_KEY = 'studio_manichino_3d_sequence_v1';
+        let sequence = [];
+        let activeFrameIdx = -1;
+        let isPlaying = false;
+        let isLooping = true;
+        let transitionDurationSec = 1.0;
+
+        try {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved) sequence = JSON.parse(saved);
+        } catch (e) { sequence = []; }
+
+        function saveSequence() {
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(sequence)); } catch (e) {}
+        }
+
+        const timelineStrip = document.getElementById('timeline-strip');
+        const btnPlay = document.getElementById('btn-play');
+        const btnStop = document.getElementById('btn-stop');
+        const btnLoop = document.getElementById('btn-loop');
+        const iconPlay = document.getElementById('icon-play');
+
+        function renderTimeline() {
+            timelineStrip.innerHTML = '';
+            const hasFrames = sequence.length > 0;
+            btnPlay.disabled = sequence.length < 2;
+            btnStop.disabled = !hasFrames;
+
+            if (!hasFrames) {
+                timelineStrip.innerHTML = `<div class="text-[11px] text-slate-400 italic py-2 px-1">Nessuna posa registrata. Muovi il manichino e clicca "Registra Posa" per creare un'animazione.</div>`;
+                return;
+            }
+
+            sequence.forEach((frame, idx) => {
+                const isActive = idx === activeFrameIdx;
+                const card = document.createElement('div');
+                card.className = `flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs shrink-0 transition-all cursor-pointer ${
+                    isActive
+                        ? 'bg-blue-50 border-blue-500 text-blue-800 shadow-sm ring-2 ring-blue-500/20'
+                        : 'bg-slate-50 hover:bg-white border-slate-200 text-slate-700'
+                }`;
+
+                card.innerHTML = `
+                    <span class="w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center ${isActive ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'}">${idx + 1}</span>
+                    <input type="text" value="${frame.name.replace(/"/g, '&quot;')}" title="Rinomina posa" class="bg-transparent w-20 text-[11px] font-medium focus:outline-none focus:bg-white focus:px-1 rounded" />
+                    <div class="flex items-center gap-0.5 ml-1">
+                        <button data-act="left" title="Sposta a sinistra" class="p-0.5 hover:bg-slate-200 rounded disabled:opacity-30" ${idx === 0 ? 'disabled' : ''}>◀</button>
+                        <button data-act="right" title="Sposta a destra" class="p-0.5 hover:bg-slate-200 rounded disabled:opacity-30" ${idx === sequence.length - 1 ? 'disabled' : ''}>▶</button>
+                        <button data-act="del" title="Elimina fotogramma" class="p-0.5 hover:bg-rose-100 text-rose-600 rounded">✕</button>
+                    </div>
+                `;
+
+                const nameInput = card.querySelector('input');
+                nameInput.addEventListener('change', () => {
+                    frame.name = nameInput.value.trim() || `Posa ${idx + 1}`;
+                    saveSequence();
+                });
+                nameInput.addEventListener('click', (e) => e.stopPropagation());
+
+                card.addEventListener('click', () => {
+                    stopPlayback();
+                    activeFrameIdx = idx;
+                    applyPoseAnimated(frame, 380);
+                    renderTimeline();
+                });
+
+                card.querySelectorAll('button').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        stopPlayback();
+                        const act = btn.dataset.act;
+                        if (act === 'left' && idx > 0) {
+                            [sequence[idx - 1], sequence[idx]] = [sequence[idx], sequence[idx - 1]];
+                            activeFrameIdx = idx - 1;
+                        } else if (act === 'right' && idx < sequence.length - 1) {
+                            [sequence[idx + 1], sequence[idx]] = [sequence[idx], sequence[idx + 1]];
+                            activeFrameIdx = idx + 1;
+                        } else if (act === 'del') {
+                            sequence.splice(idx, 1);
+                            if (activeFrameIdx >= sequence.length) activeFrameIdx = sequence.length - 1;
+                        }
+                        saveSequence();
+                        renderTimeline();
+                    });
+                });
+
+                timelineStrip.appendChild(card);
+            });
+        }
+
+        document.getElementById('btn-record-pose').addEventListener('click', () => {
+            stopPlayback();
+            const frame = capturePoseSnapshot(`Posa ${sequence.length + 1}`);
+            sequence.push(frame);
+            activeFrameIdx = sequence.length - 1;
+            saveSequence();
+            renderTimeline();
+            showToast(`${frame.name} registrata!`);
+        });
+
+        function updatePlayIcon() {
+            iconPlay.setAttribute('data-lucide', isPlaying ? 'pause' : 'play');
+            lucide.createIcons();
+        }
+
+        function playNextStep() {
+            if (!isPlaying || sequence.length < 2) {
+                stopPlayback();
+                return;
+            }
+            let nextIdx = activeFrameIdx + 1;
+            if (nextIdx >= sequence.length) {
+                if (isLooping) {
+                    nextIdx = 0;
+                } else {
+                    stopPlayback();
+                    return;
+                }
+            }
+            activeFrameIdx = nextIdx;
+            renderTimeline();
+            applyPoseAnimated(sequence[activeFrameIdx], transitionDurationSec * 1000, () => {
+                if (isPlaying) playNextStep();
+            });
+        }
+
+        function startPlayback() {
+            if (sequence.length < 2) return;
+            isPlaying = true;
+            updatePlayIcon();
+            if (activeFrameIdx < 0 || activeFrameIdx >= sequence.length) activeFrameIdx = 0;
+            playNextStep();
+        }
+
+        function stopPlayback(resetToFirst = false) {
+            isPlaying = false;
+            if (singleAnimId) {
+                cancelAnimationFrame(singleAnimId);
+                singleAnimId = null;
+            }
+            updatePlayIcon();
+            if (resetToFirst && sequence.length > 0) {
+                activeFrameIdx = 0;
+                applyPoseAnimated(sequence[0], 350);
+                renderTimeline();
+            }
+        }
+
+        btnPlay.addEventListener('click', () => {
+            if (isPlaying) stopPlayback(false);
+            else startPlayback();
+        });
+
+        btnStop.addEventListener('click', () => stopPlayback(true));
+
+        btnLoop.addEventListener('click', () => {
+            isLooping = !isLooping;
+            btnLoop.classList.toggle('bg-blue-50', isLooping);
+            btnLoop.classList.toggle('text-blue-700', isLooping);
+            btnLoop.classList.toggle('border-blue-200', isLooping);
+            btnLoop.classList.toggle('bg-slate-100', !isLooping);
+            btnLoop.classList.toggle('text-slate-500', !isLooping);
+        });
+
+        const sliderDur = document.getElementById('slider-duration');
+        const labelDur = document.getElementById('label-duration');
+        sliderDur.addEventListener('input', () => {
+            transitionDurationSec = parseFloat(sliderDur.value);
+            labelDur.textContent = `${transitionDurationSec.toFixed(1)}s`;
+        });
+
+        document.getElementById('btn-clear-seq').addEventListener('click', () => {
+            stopPlayback();
+            sequence = [];
+            activeFrameIdx = -1;
+            saveSequence();
+            renderTimeline();
+            showToast('Sequenza svuotata');
+        });
+
+        // Export / Import JSON
+        document.getElementById('btn-export-json').addEventListener('click', () => {
+            if (sequence.length === 0) {
+                showToast('Nessuna posa da esportare');
+                return;
+            }
+            const blob = new Blob([JSON.stringify(sequence, null, 2)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `sequenza-manichino-3d-${Date.now()}.json`;
+            a.click();
+            showToast('Sequenza esportata in JSON');
+        });
+
+        const importInput = document.getElementById('input-import-json');
+        document.getElementById('btn-import-json').addEventListener('click', () => importInput.click());
+        importInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const data = JSON.parse(ev.target.result);
+                    if (Array.isArray(data)) {
+                        sequence = data;
+                        activeFrameIdx = sequence.length > 0 ? 0 : -1;
+                        saveSequence();
+                        renderTimeline();
+                        if (activeFrameIdx === 0) applyPoseAnimated(sequence[0], 350);
+                        showToast(`Importate ${data.length} pose!`);
+                    }
+                } catch (err) {
+                    showToast('File JSON non valido');
+                }
+            };
+            reader.readAsText(file);
+            importInput.value = '';
+        });
+
+        // ==========================================
+        // 7. EXTRA DA STUDIO
+        // ==========================================
+        document.getElementById('btn-toggle-ik').addEventListener('click', (e) => {
+            showIKHandles = !showIKHandles;
+            ikMeshes.forEach(m => m.visible = showIKHandles);
+            e.currentTarget.classList.toggle('bg-cyan-50', showIKHandles);
+            e.currentTarget.classList.toggle('text-cyan-700', showIKHandles);
+            e.currentTarget.classList.toggle('text-slate-500', !showIKHandles);
+        });
+
+        let showAxes = false;
+        document.getElementById('btn-toggle-axes').addEventListener('click', (e) => {
+            showAxes = !showAxes;
+            axesHelpers.forEach(a => a.visible = showAxes);
+            e.currentTarget.classList.toggle('bg-slate-100', showAxes);
+            e.currentTarget.classList.toggle('text-blue-600', showAxes);
+        });
+
+        document.getElementById('btn-mirror').addEventListener('click', () => {
+            stopPlayback();
+            const pairs = [['shoulderL', 'shoulderR'], ['elbowL', 'elbowR'], ['wristL', 'wristR'], ['hipL', 'hipR'], ['kneeL', 'kneeR'], ['ankleL', 'ankleR']];
+            const rot = {};
+            Object.keys(joints).forEach(id => {
+                const r = joints[id].rotation;
+                rot[id] = [THREE.MathUtils.radToDeg(r.x), -THREE.MathUtils.radToDeg(r.y), -THREE.MathUtils.radToDeg(r.z)];
+            });
+            pairs.forEach(([l, r]) => {
+                const tmp = rot[l];
+                rot[l] = rot[r];
+                rot[r] = tmp;
+            });
+            applyPoseAnimated({ pelvisY: root.position.y, rot }, 300);
+            showToast('Posa specchiata (Sx ↔ Dx)');
+        });
+
+        document.getElementById('btn-reset-cam').addEventListener('click', () => {
+            camera.position.copy(DEFAULT_CAM_POS);
+            controls.target.copy(DEFAULT_CAM_TARGET);
+            controls.update();
+            showToast('Camera ripristinata');
+        });
+
+        document.getElementById('btn-reset-pose').addEventListener('click', () => {
+            stopPlayback();
+            applyPoseAnimated(PRESET_POSES[0], 350);
+            showToast('Manichino ripristinato');
+        });
+
+        document.getElementById('btn-export-png').addEventListener('click', () => {
+            renderer.render(scene, camera);
+            const a = document.createElement('a');
+            a.download = `manichino-3d-${Date.now()}.png`;
+            a.href = renderer.domElement.toDataURL('image/png');
+            a.click();
+            showToast('Immagine PNG esportata!');
+        });
+
+        document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
+            document.getElementById('sidebar').classList.toggle('hidden');
+            setTimeout(onResize, 60);
+        });
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            document.getElementById('toast-msg').textContent = msg;
+            el.classList.remove('translate-y-16', 'opacity-0');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.add('translate-y-16', 'opacity-0'), 2200);
+        }
+
+        function onResize() {
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            if (w === 0 || h === 0) return;
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+        }
+        window.addEventListener('resize', onResize);
+
+        // Avvio
+        buildAccordionSliders();
+        buildPresetsUI();
+        renderTimeline();
+        applyPoseAnimated(PRESET_POSES[0], 10);
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
